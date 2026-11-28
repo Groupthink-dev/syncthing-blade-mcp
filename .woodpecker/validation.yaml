@@ -1,0 +1,38 @@
+# Linux validation lane on the Woodpecker site runners. Port of the shape in
+# dev/fastmail-blade-mcp `.woodpecker/validation.yaml`. This repository had no
+# pull-request CI on git.groupthink.asia until now; `.github/workflows/` holds
+# only `publish.yml`, which does not run here.
+#
+# The lane runs the estate python:3.13 image; `requires-python = ">=3.11"`
+# stays declared. Secret-free by construction (CONV-36): no `from_secret`,
+# no `op://`. Every image names its registry and a digest.
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+
+labels:
+  platform: linux/amd64
+  backend: docker
+  estate: meridian
+  lane: linux
+
+clone:
+  - name: clone
+    image: docker.io/woodpeckerci/plugin-git:2.10.1@sha256:550075c844fcec0af41d9d28f9860aa5d8c43e1e9419be4b9266dc02c2f29804
+    settings:
+      partial: false
+
+steps:
+  - name: validate
+    image: docker.io/library/python:3.13-bookworm@sha256:227b6570d6ee07061ae6ca2eb04dedfb6d2b34045835f343065b9869e4d427ea
+    environment:
+      UV_CACHE_DIR: /woodpecker/.uv-cache
+      UV_PYTHON_DOWNLOADS: never
+      UV_PYTHON: "3.13"
+    commands:
+      - python --version
+      - pip install --quiet --disable-pip-version-check uv
+      - uv --version
+      - uv sync --group dev --frozen
+      - uv run pytest tests/ -q
