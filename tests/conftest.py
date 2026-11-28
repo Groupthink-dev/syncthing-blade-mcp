@@ -3,13 +3,20 @@
 import json
 import os
 import re
+import tempfile
 from unittest.mock import patch
 
 import pytest
 import respx
 from httpx import Response
 
-from syncthing_mcp.client import SyncthingClient
+# The registry loads at import time. With no key in the environment it reads
+# the daemon's own config.xml (#8). Point that lookup at an empty temporary
+# directory, so no test reads the Syncthing config of the host that runs it.
+_NO_DAEMON_CONFIG = tempfile.TemporaryDirectory(prefix="syncthing-blade-tests-")
+os.environ["STCONFDIR"] = _NO_DAEMON_CONFIG.name
+
+from syncthing_mcp.client import SyncthingClient  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

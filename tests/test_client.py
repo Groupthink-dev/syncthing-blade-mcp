@@ -30,6 +30,19 @@ class TestGet:
             assert result["state"] == "idle"
             assert route.calls[0].request.url.params["folder"] == "f1"
 
+    @pytest.mark.parametrize("verb", ["get", "post", "patch", "put", "delete"])
+    async def test_redirect_not_followed(self, client, verb):
+        # A redirect would resend X-API-Key to the redirect target. 307 keeps
+        # the method, so a followed POST would reach the other host as a POST.
+        with respx.mock(assert_all_called=False) as router:
+            router.route(method=verb.upper(), url=f"{BASE_URL}/rest/x").respond(
+                307, headers={"Location": "http://other.example:8384/rest/x"}
+            )
+            other = router.route(host="other.example").respond(json={})
+            with pytest.raises(httpx.HTTPStatusError):
+                await getattr(client, f"_{verb}")("/rest/x")
+            assert not other.called
+
     async def test_get_401(self, client):
         with respx.mock(base_url=BASE_URL) as router:
             router.get("/rest/system/status").respond(status_code=401)

@@ -191,6 +191,64 @@ Every tool accepts an optional `instance` parameter to target a specific node. W
 }
 ```
 
+## API Key Lookup
+
+The blade takes the key for each instance from the first source that applies:
+
+1. `SYNCTHING_INSTANCES`, when set. Each entry gives exactly one of `api_key` (the key inline) or `config` (a file that holds the `<gui>` element). The blade refuses at start an entry with both or with neither. An empty `api_key` counts as not given.
+2. `SYNCTHING_API_KEY`, when set, with `SYNCTHING_URL`.
+3. The daemon's own `config.xml`, when neither variable is set. The blade reads the GUI address and the key from its `<gui>` element. `SYNCTHING_URL`, when set, replaces the address. It must be a loopback address too, because the key is the local daemon's.
+
+The lookup order and the address rules below are copied from `syncthing-converge`: see the `starbase/syncthing-plane` README, section "Secrets". The blade has no dependency on that package.
+
+### Local node: the daemon's config.xml
+
+The blade uses the first of these files:
+
+1. `$STCONFDIR/config.xml`, then `$STHOMEDIR/config.xml`, when the variable is set.
+2. On macOS: `~/Library/Application Support/Syncthing/config.xml`.
+3. On Linux: `$XDG_CONFIG_HOME/syncthing/config.xml` or `~/.config/syncthing/config.xml` when the file exists, else `syncthing/config.xml` under `$XDG_STATE_HOME` or `~/.local/state`.
+
+When no such file exists, the blade starts with no key, and the start-up line warns that the key is missing.
+
+The address rules apply to a GUI address that the blade reads from a file:
+
+- The host must be loopback: `127.0.0.1`, `::1` or `localhost`. The port must be from 1 to 65535.
+- The blade uses `https` when `<gui tls="true">` is set or the address starts with `https://`. It then skips the certificate check, as `syncthing-converge` does, because the GUI certificate is self-signed.
+- An address that holds a control character is refused.
+
+When the GUI listens on a non-loopback address, such as `0.0.0.0:8384`, set `SYNCTHING_URL` to a loopback address, such as `http://127.0.0.1:8384`. The blade keeps the certificate check on for a `SYNCTHING_URL`. To reach another daemon, set `SYNCTHING_API_KEY` or use `SYNCTHING_INSTANCES`.
+
+The blade also refuses a file that it cannot read or parse, a file with no key, and a key of an unexpected form.
+
+The blade never follows an HTTP redirect, so it never sends a key to a second host.
+
+### Remote nodes: a `config` file
+
+To keep a remote node's key out of the MCP client config, name a file that holds only the `<gui>` element:
+
+```json
+{
+  "alpha": {"url": "http://alpha.local:8384", "config": "~/.config/syncthing-blade/alpha-gui.xml"},
+  "beta":  {"url": "http://beta.local:8384",  "api_key": "def456"}
+}
+```
+
+```xml
+<configuration>
+  <gui tls="false">
+    <address>127.0.0.1:8384</address>
+    <apikey>0123456789abcdef0123456789abcdef</apikey>
+  </gui>
+</configuration>
+```
+
+The entry's `url` sets the address. With no `url`, the blade takes the address from the file, under the address rules above. A leading `~` in the path expands to the home directory. The key in the file must equal the key in that daemon's configuration.
+
+Keep the file encrypted at rest with sops and age, and decrypt it to a private file before the blade starts. The `starbase/syncthing-plane` README, section "Secrets", gives the commands. The blade reads the decrypted file. It never calls sops.
+
+The blade puts no key in a log line, an error or tool output.
+
 ## Safe Removal Workflow
 
 1. Run `syncthing_replication_report` — review which folders show `safe: true`
@@ -222,6 +280,8 @@ uv sync
 ### Get your Syncthing API key
 
 Open the Syncthing web UI → Actions → Settings → API Key.
+
+On the node that runs the daemon, you can skip this step: see [API Key Lookup](#api-key-lookup).
 
 ### Configure Claude Desktop (single instance)
 
@@ -300,8 +360,9 @@ uv run pytest -v
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `SYNCTHING_API_KEY` | Yes* | — | API key (single-instance mode) |
-| `SYNCTHING_URL` | No | `http://localhost:8384` | Base URL (single-instance mode) |
+| `SYNCTHING_URL` | No | `http://localhost:8384` | Base URL (single-instance mode). With no `SYNCTHING_API_KEY`, it replaces the GUI address from `config.xml` and must be loopback |
 | `SYNCTHING_INSTANCES` | No | — | JSON object for multi-instance mode |
+| `STCONFDIR`, `STHOMEDIR` | No | — | Syncthing config directory, searched first for `config.xml` (see [API Key Lookup](#api-key-lookup)) |
 | `MCP_TRANSPORT` | No | `stdio` | Transport: `stdio` or `streamable-http` |
 | `MCP_HOST` | No | `0.0.0.0` | HTTP listen host |
 | `MCP_PORT` | No | `8000` | HTTP listen port |
@@ -309,7 +370,7 @@ uv run pytest -v
 | `DOMAIN` | No | — | FQDN for Traefik TLS (docker-compose.yml) |
 | `CLOUDFLARE_TUNNEL_TOKEN` | No | — | Tunnel token (docker-compose.tunnel.yml) |
 
-\* Required unless `SYNCTHING_INSTANCES` is set.
+\* Not required when `SYNCTHING_INSTANCES` is set, or when the blade can read the daemon's own `config.xml` (see [API Key Lookup](#api-key-lookup)).
 
 ## Performance Notes
 

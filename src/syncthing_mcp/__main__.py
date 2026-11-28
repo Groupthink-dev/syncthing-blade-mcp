@@ -6,19 +6,27 @@ import sys
 
 def main() -> None:
     transport = os.environ.get("MCP_TRANSPORT", "stdio").strip().lower()
+    mcp = _load_server()
 
     if transport == "streamable-http":
-        _run_http()
+        _run_http(mcp)
     else:
-        from syncthing_mcp.server import mcp
-
         mcp.run()
 
 
-def _run_http() -> None:
-    """Start the Streamable HTTP server with optional bearer-token auth."""
-    from syncthing_mcp.server import mcp
+def _load_server():
+    """Import the server; a refused instance config exits with one line, no traceback."""
+    from syncthing_mcp import ConfigError
 
+    try:
+        from syncthing_mcp.server import mcp
+    except ConfigError as exc:
+        sys.exit(f"syncthing-blade-mcp: {exc}")
+    return mcp
+
+
+def _run_http(mcp) -> None:
+    """Start the Streamable HTTP server with optional bearer-token auth."""
     host = os.environ.get("MCP_HOST", "127.0.0.1")
     port = int(os.environ.get("MCP_PORT", "8000"))
     token = os.environ.get("MCP_AUTH_TOKEN", "").strip()

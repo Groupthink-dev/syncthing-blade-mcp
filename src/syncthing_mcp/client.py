@@ -8,10 +8,14 @@ import httpx
 class SyncthingClient:
     """HTTP client for a single Syncthing instance."""
 
-    def __init__(self, name: str, url: str, api_key: str) -> None:
+    def __init__(self, name: str, url: str, api_key: str, verify: bool = True) -> None:
         self.name = name
         self.url = url.rstrip("/")
         self.api_key = api_key
+        # False only for a loopback TLS address read from a config.xml (self-signed GUI cert).
+        self.verify = verify
+        # Every request sets follow_redirects=False: a redirect would resend
+        # X-API-Key to the redirect target. The plane refuses redirects too.
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -21,7 +25,7 @@ class SyncthingClient:
 
     async def _get(self, path: str, params: dict | None = None) -> Any:
         """Authenticated GET against this instance."""
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, verify=self.verify, follow_redirects=False) as client:
             resp = await client.get(
                 f"{self.url}{path}",
                 headers=self._headers(),
@@ -32,7 +36,7 @@ class SyncthingClient:
 
     async def _post(self, path: str, params: dict | None = None, body: Any = None) -> Any:
         """Authenticated POST against this instance."""
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, verify=self.verify, follow_redirects=False) as client:
             resp = await client.post(
                 f"{self.url}{path}",
                 headers=self._headers(),
@@ -47,7 +51,7 @@ class SyncthingClient:
 
     async def _patch(self, path: str, body: Any = None) -> Any:
         """Authenticated PATCH against this instance."""
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, verify=self.verify, follow_redirects=False) as client:
             resp = await client.patch(
                 f"{self.url}{path}",
                 headers=self._headers(),
@@ -61,7 +65,7 @@ class SyncthingClient:
 
     async def _put(self, path: str, body: Any = None) -> Any:
         """Authenticated PUT against this instance."""
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, verify=self.verify, follow_redirects=False) as client:
             resp = await client.put(
                 f"{self.url}{path}",
                 headers=self._headers(),
@@ -75,7 +79,7 @@ class SyncthingClient:
 
     async def _delete(self, path: str, params: dict | None = None) -> Any:
         """Authenticated DELETE against this instance."""
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, verify=self.verify, follow_redirects=False) as client:
             resp = await client.delete(
                 f"{self.url}{path}",
                 headers=self._headers(),

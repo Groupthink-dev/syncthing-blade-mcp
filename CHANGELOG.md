@@ -4,6 +4,36 @@ All notable changes to `syncthing-blade-mcp` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Security
+
+- **#8 — instance config with no plaintext API key.** With neither
+  `SYNCTHING_INSTANCES` nor `SYNCTHING_API_KEY` set, the blade reads the GUI
+  address and key from the daemon's own `config.xml` (`$STCONFDIR`,
+  `$STHOMEDIR`, then the macOS or Linux default paths). A
+  `SYNCTHING_INSTANCES` entry may name a `config` file that holds only the
+  `<gui>` element in place of `api_key`. The lookup order and the loopback
+  address rules are copied from `syncthing-converge` (`starbase/syncthing-plane`
+  README, "Secrets").
+- The client never follows an HTTP redirect, so a key is never resent to a
+  second host. httpx already defaulted to this; the setting is now explicit.
+
+### Changed
+
+- A `SYNCTHING_INSTANCES` entry with both `api_key` and `config`, or with
+  neither, is refused at start with one line on stderr. An entry with no
+  `api_key` was previously accepted with an empty key. An empty `api_key`
+  now counts as not given, and a non-string `api_key` is refused.
+- An empty `SYNCTHING_API_KEY` counts as unset, so the blade looks for
+  `config.xml`.
+- With the key from the local `config.xml`, `SYNCTHING_URL` must be a loopback
+  address. The local daemon's key never goes to another host.
+- With no key set, the blade refuses to start when the local `config.xml` is
+  unreadable, is not valid XML, holds no key, holds a key of an unexpected
+  form, or gives a non-loopback GUI address with no `SYNCTHING_URL`. Each
+  of these previously started with an empty key.
+
 ## [0.9.0] - 2026-06-11
 
 ### Security
