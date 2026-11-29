@@ -199,8 +199,8 @@ async def syncthing_accept_folder(params: AcceptFolderInput) -> str:
             return fmt({"error": (
                 f"Folder '{params.folder_id}' already exists on this node. "
                 "Accepting it would replace its path and devices with the "
-                "defaults. Nothing changed. To share it with the offering "
-                "device, add that device to the folder instead."
+                "defaults. Nothing changed. This tool does not share an "
+                "existing folder with a new device."
             )})
         offering_devices = list(folder_pending.get("offeredBy", {}).keys())
         first_offer = next(iter(folder_pending.get("offeredBy", {}).values()), {})
