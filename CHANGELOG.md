@@ -42,6 +42,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   object from an earlier GET, which undid any change made in between, such as
   a `syncthing-converge apply`.
 
+- **#15 — accept folder and accept device no longer replace an existing
+  entry.** Syncthing treats a POST of an existing folder or device ID as a
+  replace. `syncthing_accept_folder` for a folder that this node already holds
+  replaced its path and devices with the defaults, and
+  `syncthing_accept_device` for a configured device reset its name and
+  addresses. Each tool now reads the entry first, and it refuses if the entry
+  exists.
+
 ## [0.9.0] - 2026-06-11
 
 ### Security

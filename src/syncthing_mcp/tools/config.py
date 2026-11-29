@@ -1,5 +1,7 @@
 """Config mutation tools: pending devices/folders, ignores, accept/reject."""
 
+import httpx
+
 from syncthing_mcp.formatters import fmt, truncate
 from syncthing_mcp.models import (
     AcceptDeviceInput,
@@ -20,6 +22,22 @@ from syncthing_mcp.server import mcp
 # =====================================================================
 #  Pending Devices & Folders
 # =====================================================================
+
+
+async def _configured(client, path: str) -> bool:
+    """Return True if the config entry at ``path`` exists, False on a 404.
+
+    A POST to /rest/config/folders or /rest/config/devices with an ID that
+    already exists replaces that entry, so each accept tool checks first (#15).
+    Any other error propagates.
+    """
+    try:
+        await client._get(path)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 404:
+            return False
+        raise
+    return True
 
 
 @mcp.tool(
@@ -94,6 +112,12 @@ async def syncthing_accept_device(params: AcceptDeviceInput) -> str:
         client = get_instance(params.instance)
         pending = await client._get("/rest/cluster/pending/devices")
         pending_info = pending.get(params.device_id, {})
+        if await _configured(client, f"/rest/config/devices/{params.device_id}"):
+            return fmt({"error": (
+                f"Device {params.device_id[:8]} is already configured. Accepting "
+                "it would replace its configuration with the defaults. Nothing "
+                "changed."
+            )})
         name = params.name
         if not name:
             name = pending_info.get("name", params.device_id[:8])
@@ -171,6 +195,13 @@ async def syncthing_accept_folder(params: AcceptFolderInput) -> str:
         folder_pending = pending.get(params.folder_id, {})
         if not folder_pending:
             return fmt({"error": f"Folder '{params.folder_id}' not found in pending offers."})
+        if await _configured(client, f"/rest/config/folders/{params.folder_id}"):
+            return fmt({"error": (
+                f"Folder '{params.folder_id}' already exists on this node. "
+                "Accepting it would replace its path and devices with the "
+                "defaults. Nothing changed. To share it with the offering "
+                "device, add that device to the folder instead."
+            )})
         offering_devices = list(folder_pending.get("offeredBy", {}).keys())
         first_offer = next(iter(folder_pending.get("offeredBy", {}).values()), {})
         label = first_offer.get("label", params.folder_id)
