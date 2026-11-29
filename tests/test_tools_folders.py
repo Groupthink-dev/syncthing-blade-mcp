@@ -285,15 +285,16 @@ class TestPauseFolder:
     async def test_pause(self, mock_api, write_enabled_env):
         from syncthing_mcp.tools.folders import syncthing_pause_folder
 
-        mock_api.get(f"/rest/config/folders/{FOLDER_ID}").respond(
-            json={"id": FOLDER_ID, "paused": False}
-        )
-        mock_api.patch(f"/rest/config/folders/{FOLDER_ID}").respond(
+        patch = mock_api.patch(f"/rest/config/folders/{FOLDER_ID}").respond(
             json={"id": FOLDER_ID, "paused": True},
             headers={"content-type": "application/json"},
         )
         result = json.loads(await syncthing_pause_folder(PauseFolderInput(folder_id=FOLDER_ID)))
         assert result["status"] == "paused"
+        # Only the changed field is sent: a whole object read earlier would
+        # undo any change made between the read and this write (#13).
+        assert patch.call_count == 1
+        assert json.loads(patch.calls.last.request.content) == {"paused": True}
 
 
 class TestResumeFolder:
@@ -303,13 +304,15 @@ class TestResumeFolder:
         mock_api.get(f"/rest/config/folders/{FOLDER_ID}").respond(
             json={"id": FOLDER_ID, "type": "sendreceive", "paused": True}
         )
-        mock_api.patch(f"/rest/config/folders/{FOLDER_ID}").respond(
+        patch = mock_api.patch(f"/rest/config/folders/{FOLDER_ID}").respond(
             json={"id": FOLDER_ID, "paused": False},
             headers={"content-type": "application/json"},
         )
         result = json.loads(await syncthing_resume_folder(PauseFolderInput(folder_id=FOLDER_ID)))
         assert result["status"] == "resumed"
         assert result["type"] == "sendreceive"
+        assert patch.call_count == 1
+        assert json.loads(patch.calls.last.request.content) == {"paused": False}
 
 
 class TestScanFolder:

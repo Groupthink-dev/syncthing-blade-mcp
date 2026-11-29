@@ -34,6 +34,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   form, or gives a non-loopback GUI address with no `SYNCTHING_URL`. Each
   of these previously started with an empty key.
 
+### Fixed
+
+- **#13 — folder pause and resume no longer write back a stale folder
+  object.** `syncthing_pause_folder` and `syncthing_resume_folder` now send a
+  PATCH with only `{"paused": ...}`. Before, each sent back the whole folder
+  object from an earlier GET, which undid any change made in between, such as
+  a `syncthing-converge apply`.
+
 ## [0.9.0] - 2026-06-11
 
 ### Security
