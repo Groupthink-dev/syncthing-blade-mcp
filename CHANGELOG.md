@@ -50,6 +50,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   addresses. Each tool now reads the entry first, and it refuses if the entry
   exists.
 
+- **#17 — a folder or device ID is sent as one path segment.** Folder pause
+  and resume and the accept-device check put a raw ID into the URL path.
+  httpx cut the path at `#`, turned `?` into a query, and resolved `.` and
+  `..` as path steps, so the request could reach another endpoint. Each ID is
+  now encoded as one segment. A `/` cannot be encoded, because Syncthing
+  decodes `%2F` before it routes, so a tool refuses an ID that holds one and
+  sends no change. The accept-folder check now reads the folder list: for a
+  folder ID with a `/`, the old per-ID read answered 404 and the tool then
+  replaced the existing folder.
+
 ## [0.9.0] - 2026-06-11
 
 ### Security

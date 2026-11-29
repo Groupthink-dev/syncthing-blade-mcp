@@ -1,8 +1,32 @@
 """HTTP client for a single Syncthing instance."""
 
 from typing import Any
+from urllib.parse import quote
 
 import httpx
+
+
+def path_segment(value: str) -> str:
+    """Encode a folder or device ID as one segment of a REST config path.
+
+    httpx sends a raw ``/`` as is, cuts the path at ``#``, turns ``?`` into a
+    query, and resolves ``.`` and ``..`` as path steps, so a raw ID can reach
+    another endpoint (#17). ``quote`` with no safe characters encodes the
+    first three; a segment of only dots is encoded as ``%2E``.
+
+    A ``/`` cannot be encoded at all: the daemon decodes ``%2F`` before it
+    routes, and answers 404 (measured on a throwaway daemon, #17). So this
+    raises ValueError, and the request for that path is never sent.
+    """
+    if "/" in value:
+        raise ValueError(
+            f"ID {value!r} holds a '/'. Syncthing's REST API cannot address "
+            "it by path, so no change was sent."
+        )
+    segment = quote(value, safe="")
+    if segment in (".", ".."):
+        segment = segment.replace(".", "%2E")
+    return segment
 
 
 class SyncthingClient:

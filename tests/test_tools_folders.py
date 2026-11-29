@@ -296,6 +296,35 @@ class TestPauseFolder:
         assert patch.call_count == 1
         assert json.loads(patch.calls.last.request.content) == {"paused": True}
 
+    @pytest.mark.parametrize("folder_id, raw_path", [
+        # httpx would cut the path at '#' and turn '?' into a query (#17).
+        ("a?b#c d", b"/rest/config/folders/a%3Fb%23c%20d"),
+        ("a%2Fb", b"/rest/config/folders/a%252Fb"),
+        # httpx and the daemon would resolve '.' and '..' as path steps.
+        ("..", b"/rest/config/folders/%2E%2E"),
+        (".", b"/rest/config/folders/%2E"),
+    ])
+    async def test_encoded_id(self, mock_api, write_enabled_env, folder_id, raw_path):
+        from syncthing_mcp.tools.folders import syncthing_pause_folder
+
+        patch = mock_api.patch(path__regex=r"^/rest/config/folders/.+").respond(
+            json={}, headers={"content-type": "application/json"},
+        )
+        raw = await syncthing_pause_folder(PauseFolderInput(folder_id=folder_id))
+        assert patch.call_count == 1
+        assert patch.calls.last.request.url.raw_path == raw_path
+        assert json.loads(raw)["status"] == "paused"
+
+    async def test_slash_id_is_refused(self, mock_api, write_enabled_env):
+        # The daemon decodes %2F before it routes, so no path reaches a
+        # folder whose ID holds a '/' (measured on a throwaway daemon, #17).
+        from syncthing_mcp.tools.folders import syncthing_pause_folder
+
+        patch = mock_api.patch(path__regex=r"^/rest/config/folders/.+").respond(status_code=404)
+        result = await syncthing_pause_folder(PauseFolderInput(folder_id="a/b"))
+        assert patch.call_count == 0
+        assert "'/'" in result
+
 
 class TestResumeFolder:
     async def test_resume(self, mock_api, write_enabled_env):
@@ -313,6 +342,21 @@ class TestResumeFolder:
         assert result["type"] == "sendreceive"
         assert patch.call_count == 1
         assert json.loads(patch.calls.last.request.content) == {"paused": False}
+
+    async def test_encoded_id(self, mock_api, write_enabled_env):
+        # The GET and the PATCH both carry the ID as one path segment (#17).
+        from syncthing_mcp.tools.folders import syncthing_resume_folder
+
+        get = mock_api.get(path__regex=r"^/rest/config/folders/.+").respond(
+            json={"id": "a?b#c d", "type": "receiveonly", "paused": True}
+        )
+        patch = mock_api.patch(path__regex=r"^/rest/config/folders/.+").respond(
+            json={}, headers={"content-type": "application/json"},
+        )
+        raw = await syncthing_resume_folder(PauseFolderInput(folder_id="a?b#c d"))
+        assert get.calls.last.request.url.raw_path == b"/rest/config/folders/a%3Fb%23c%20d"
+        assert patch.calls.last.request.url.raw_path == b"/rest/config/folders/a%3Fb%23c%20d"
+        assert json.loads(raw)["status"] == "resumed"
 
 
 class TestScanFolder:

@@ -97,6 +97,32 @@ class TestAcceptDevice:
         assert post.call_count == 0
         assert "500" in result
 
+    async def test_slash_id_is_refused(self, mock_api, write_enabled_env):
+        # No path reaches a config entry whose ID holds a '/' (#17), so the
+        # existence check cannot run, and the tool must not POST.
+        from syncthing_mcp.tools.config import syncthing_accept_device
+
+        mock_api.get("/rest/cluster/pending/devices").respond(json={"a/b": {}})
+        mock_api.get(path__regex=r"^/rest/config/devices/.+").respond(status_code=404)
+        mock_api.get("/rest/config/defaults/device").respond(json={"addresses": ["dynamic"]})
+        post = mock_api.post("/rest/config/devices").respond(status_code=200, content=b"")
+        result = await syncthing_accept_device(AcceptDeviceInput(device_id="a/b", confirm=True))
+        assert post.call_count == 0
+        assert "'/'" in result
+
+
+    async def test_encoded_id(self, mock_api, write_enabled_env):
+        # The existence check carries the device ID as one path segment (#17).
+        from syncthing_mcp.tools.config import syncthing_accept_device
+
+        mock_api.get("/rest/cluster/pending/devices").respond(json={"a?b#c": {}})
+        get = mock_api.get(path__regex=r"^/rest/config/devices/.+").respond(status_code=404)
+        mock_api.get("/rest/config/defaults/device").respond(json={"addresses": ["dynamic"]})
+        mock_api.post("/rest/config/devices").respond(status_code=200, content=b"")
+        await syncthing_accept_device(AcceptDeviceInput(device_id="a?b#c", confirm=True))
+        assert get.call_count == 1
+        assert get.calls.last.request.url.raw_path == b"/rest/config/devices/a%3Fb%23c"
+
 
 class TestRejectDevice:
     async def test_reject(self, mock_api, write_enabled_env):
@@ -120,6 +146,7 @@ class TestAcceptFolder:
                 }
             }
         })
+        mock_api.get("/rest/config/folders").respond(json=[{"id": FOLDER_ID}])
         mock_api.get("/rest/config/folders/new-folder").respond(status_code=404)
         mock_api.get("/rest/config/defaults/folder").respond(json={
             "path": "/home/user/Sync",
@@ -139,6 +166,7 @@ class TestAcceptFolder:
         mock_api.get("/rest/cluster/pending/folders").respond(json={
             "new-folder": {"offeredBy": {DEVICE_ID_REMOTE: {"label": "Shared Docs"}}}
         })
+        mock_api.get("/rest/config/folders").respond(json=[{"id": "new-folder", "path": "/data/docs"}])
         mock_api.get("/rest/config/folders/new-folder").respond(json={
             "id": "new-folder", "path": "/data/docs",
         })
@@ -156,6 +184,7 @@ class TestAcceptFolder:
         mock_api.get("/rest/cluster/pending/folders").respond(json={
             "new-folder": {"offeredBy": {DEVICE_ID_REMOTE: {}}}
         })
+        mock_api.get("/rest/config/folders").respond(status_code=500)
         mock_api.get("/rest/config/folders/new-folder").respond(status_code=500)
         mock_api.get("/rest/config/defaults/folder").respond(json={"path": "/data/new", "type": "sendreceive"})
         post = mock_api.post("/rest/config/folders").respond(status_code=200, content=b"")
@@ -164,6 +193,55 @@ class TestAcceptFolder:
         )
         assert post.call_count == 0
         assert "500" in result
+
+    async def test_existing_slash_id_folder_is_not_replaced(self, mock_api, write_enabled_env):
+        # The daemon answers 404 for any path to an ID that holds a '/', even
+        # encoded (#17). The check reads the folder list, so a 404 there
+        # cannot pass for "absent".
+        from syncthing_mcp.tools.config import syncthing_accept_folder
+
+        mock_api.get("/rest/cluster/pending/folders").respond(json={
+            "a/b": {"offeredBy": {DEVICE_ID_REMOTE: {"label": "Shared"}}}
+        })
+        mock_api.get("/rest/config/folders").respond(json=[{"id": "a/b", "path": "/data/ab"}])
+        mock_api.get(path__regex=r"^/rest/config/folders/.+").respond(status_code=404)
+        mock_api.get("/rest/config/defaults/folder").respond(json={"path": "/data/new", "type": "sendreceive"})
+        post = mock_api.post("/rest/config/folders").respond(status_code=200, content=b"")
+        result = json.loads(await syncthing_accept_folder(
+            AcceptFolderInput(folder_id="a/b", confirm=True)
+        ))
+        assert post.call_count == 0
+        assert "already exists" in result["error"]
+
+    async def test_folder_list_not_a_list_is_an_error(self, mock_api, write_enabled_env):
+        # A folder list body that is not a list must not pass for "absent".
+        from syncthing_mcp.tools.config import syncthing_accept_folder
+
+        mock_api.get("/rest/cluster/pending/folders").respond(json={
+            "new-folder": {"offeredBy": {DEVICE_ID_REMOTE: {}}}
+        })
+        mock_api.get("/rest/config/folders").respond(json={})
+        mock_api.get("/rest/config/folders/new-folder").respond(status_code=404)
+        mock_api.get("/rest/config/defaults/folder").respond(json={"path": "/data/new", "type": "sendreceive"})
+        post = mock_api.post("/rest/config/folders").respond(status_code=200, content=b"")
+        result = await syncthing_accept_folder(AcceptFolderInput(folder_id="new-folder", confirm=True))
+        assert post.call_count == 0
+        assert "not return a list" in result
+
+    async def test_empty_folder_list(self, mock_api, write_enabled_env):
+        # With no folders the daemon returns [] (measured): the folder is new.
+        from syncthing_mcp.tools.config import syncthing_accept_folder
+
+        mock_api.get("/rest/cluster/pending/folders").respond(json={
+            "new-folder": {"offeredBy": {DEVICE_ID_REMOTE: {}}}
+        })
+        mock_api.get("/rest/config/folders").respond(json=[])
+        mock_api.get("/rest/config/folders/new-folder").respond(status_code=404)
+        mock_api.get("/rest/config/defaults/folder").respond(json={"path": "/data/new", "type": "sendreceive"})
+        post = mock_api.post("/rest/config/folders").respond(status_code=200, content=b"")
+        result = json.loads(await syncthing_accept_folder(AcceptFolderInput(folder_id="new-folder", confirm=True)))
+        assert post.call_count == 1
+        assert result["status"] == "accepted"
 
     async def test_not_pending(self, mock_api, write_enabled_env):
         from syncthing_mcp.tools.config import syncthing_accept_folder

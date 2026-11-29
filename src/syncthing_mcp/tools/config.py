@@ -2,6 +2,7 @@
 
 import httpx
 
+from syncthing_mcp.client import path_segment
 from syncthing_mcp.formatters import fmt, truncate
 from syncthing_mcp.models import (
     AcceptDeviceInput,
@@ -38,6 +39,24 @@ async def _configured(client, path: str) -> bool:
             return False
         raise
     return True
+
+
+async def _folder_configured(client, folder_id: str) -> bool:
+    """Return True if a folder with exactly ``folder_id`` is configured.
+
+    This reads the folder list, not ``/rest/config/folders/<id>``: the daemon
+    answers 404 there for an ID that holds a '/', even encoded, and a 404
+    would pass for "absent" (#17). Any error propagates, and a body that is
+    not a list is an error: it must not pass for "absent" either.
+    """
+    folders = await client._get("/rest/config/folders")
+    # With no folders the daemon returns [] (measured on a throwaway daemon).
+    if not isinstance(folders, list):
+        raise ValueError(
+            "/rest/config/folders did not return a list, so the tool cannot "
+            "tell whether the folder exists. No change was sent."
+        )
+    return any(isinstance(f, dict) and f.get("id") == folder_id for f in folders)
 
 
 @mcp.tool(
@@ -112,7 +131,7 @@ async def syncthing_accept_device(params: AcceptDeviceInput) -> str:
         client = get_instance(params.instance)
         pending = await client._get("/rest/cluster/pending/devices")
         pending_info = pending.get(params.device_id, {})
-        if await _configured(client, f"/rest/config/devices/{params.device_id}"):
+        if await _configured(client, f"/rest/config/devices/{path_segment(params.device_id)}"):
             return fmt({"error": (
                 f"Device {params.device_id[:8]} is already configured. Accepting "
                 "it would replace its configuration with the defaults. Nothing "
@@ -195,7 +214,7 @@ async def syncthing_accept_folder(params: AcceptFolderInput) -> str:
         folder_pending = pending.get(params.folder_id, {})
         if not folder_pending:
             return fmt({"error": f"Folder '{params.folder_id}' not found in pending offers."})
-        if await _configured(client, f"/rest/config/folders/{params.folder_id}"):
+        if await _folder_configured(client, params.folder_id):
             return fmt({"error": (
                 f"Folder '{params.folder_id}' already exists on this node. "
                 "Accepting it would replace its path and devices with the "

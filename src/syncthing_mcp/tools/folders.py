@@ -3,6 +3,7 @@
 import time
 from typing import Any
 
+from syncthing_mcp.client import path_segment
 from syncthing_mcp.formatters import (
     append_meta,
     fmt,
@@ -327,7 +328,7 @@ async def syncthing_pause_folder(params: FolderWriteParams) -> str:
         client = get_instance(params.instance)
         # Send only the changed field. Writing back a whole object read
         # earlier would undo any change made in between (#13).
-        await client._patch(f"/rest/config/folders/{params.folder_id}", body={"paused": True})
+        await client._patch(f"/rest/config/folders/{path_segment(params.folder_id)}", body={"paused": True})
         return fmt({
             "status": "paused",
             "folder": params.folder_id,
@@ -357,10 +358,10 @@ async def syncthing_resume_folder(params: FolderWriteParams) -> str:
         return fmt({"error": gate})
     try:
         client = get_instance(params.instance)
-        folder_cfg = await client._get(f"/rest/config/folders/{params.folder_id}")
+        folder_cfg = await client._get(f"/rest/config/folders/{path_segment(params.folder_id)}")
         folder_type = folder_cfg.get("type", "sendreceive")
         # The read is for the reported type only; it is never written back (#13).
-        await client._patch(f"/rest/config/folders/{params.folder_id}", body={"paused": False})
+        await client._patch(f"/rest/config/folders/{path_segment(params.folder_id)}", body={"paused": False})
         return fmt({
             "status": "resumed",
             "folder": params.folder_id,

@@ -5,7 +5,7 @@ import pytest
 import respx
 from httpx import Response
 
-from syncthing_mcp.client import SyncthingClient
+from syncthing_mcp.client import SyncthingClient, path_segment
 
 BASE_URL = "http://localhost:8384"
 API_KEY = "test-key"
@@ -140,3 +140,25 @@ class TestHandleError:
         err = RuntimeError("test")
         msg = c.handle_error(err)
         assert msg.startswith("[mynas]")
+
+
+class TestPathSegment:
+    # One config path segment per ID (#17). Measured on a throwaway daemon:
+    # each encoded form below reaches the entry with that exact ID.
+    @pytest.mark.parametrize("value, segment", [
+        ("plain-id", "plain-id"),
+        ("a?b", "a%3Fb"),
+        ("a#b", "a%23b"),
+        ("a b", "a%20b"),
+        ("a%2Fb", "a%252Fb"),
+        ("a.b", "a.b"),
+        (".", "%2E"),
+        ("..", "%2E%2E"),
+    ])
+    def test_encodes_one_segment(self, value, segment):
+        assert path_segment(value) == segment
+
+    def test_slash_is_refused(self):
+        # The daemon decodes %2F before it routes, so it answers 404.
+        with pytest.raises(ValueError, match="'/'"):
+            path_segment("a/b")
