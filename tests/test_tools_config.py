@@ -76,24 +76,26 @@ class TestAcceptDevice:
         mock_api.get(f"/rest/config/devices/{DEVICE_ID_REMOTE2}").respond(json={
             "deviceID": DEVICE_ID_REMOTE2, "name": "configured",
         })
+        mock_api.get("/rest/config/defaults/device").respond(json={"addresses": ["dynamic"]})
         post = mock_api.post("/rest/config/devices").respond(status_code=200, content=b"")
         result = json.loads(await syncthing_accept_device(
             AcceptDeviceInput(device_id=DEVICE_ID_REMOTE2, confirm=True)
         ))
-        assert "already configured" in result["error"]
         assert post.call_count == 0
+        assert "already configured" in result["error"]
 
     async def test_read_error_is_reported(self, mock_api, write_enabled_env):
         from syncthing_mcp.tools.config import syncthing_accept_device
 
         mock_api.get("/rest/cluster/pending/devices").respond(json={DEVICE_ID_REMOTE2: {}})
         mock_api.get(f"/rest/config/devices/{DEVICE_ID_REMOTE2}").respond(status_code=500)
+        mock_api.get("/rest/config/defaults/device").respond(json={"addresses": ["dynamic"]})
         post = mock_api.post("/rest/config/devices").respond(status_code=200, content=b"")
         result = await syncthing_accept_device(
             AcceptDeviceInput(device_id=DEVICE_ID_REMOTE2, confirm=True)
         )
-        assert "500" in result
         assert post.call_count == 0
+        assert "500" in result
 
 
 class TestRejectDevice:
@@ -140,12 +142,13 @@ class TestAcceptFolder:
         mock_api.get("/rest/config/folders/new-folder").respond(json={
             "id": "new-folder", "path": "/data/docs",
         })
+        mock_api.get("/rest/config/defaults/folder").respond(json={"path": "/data/new", "type": "sendreceive"})
         post = mock_api.post("/rest/config/folders").respond(status_code=200, content=b"")
         result = json.loads(await syncthing_accept_folder(
             AcceptFolderInput(folder_id="new-folder", confirm=True)
         ))
-        assert "already exists" in result["error"]
         assert post.call_count == 0
+        assert "already exists" in result["error"]
 
     async def test_read_error_is_reported(self, mock_api, write_enabled_env):
         from syncthing_mcp.tools.config import syncthing_accept_folder
@@ -154,12 +157,13 @@ class TestAcceptFolder:
             "new-folder": {"offeredBy": {DEVICE_ID_REMOTE: {}}}
         })
         mock_api.get("/rest/config/folders/new-folder").respond(status_code=500)
+        mock_api.get("/rest/config/defaults/folder").respond(json={"path": "/data/new", "type": "sendreceive"})
         post = mock_api.post("/rest/config/folders").respond(status_code=200, content=b"")
         result = await syncthing_accept_folder(
             AcceptFolderInput(folder_id="new-folder", confirm=True)
         )
-        assert "500" in result
         assert post.call_count == 0
+        assert "500" in result
 
     async def test_not_pending(self, mock_api, write_enabled_env):
         from syncthing_mcp.tools.config import syncthing_accept_folder
